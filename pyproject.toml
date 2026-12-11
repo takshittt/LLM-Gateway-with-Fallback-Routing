@@ -1,0 +1,34 @@
+[project]
+name = "llm-gateway"
+version = "0.1.0"
+description = "LLM gateway: one proxy for all LLM requests, with per-team budgets, rate limits and fallback routing"
+readme = "README.md"
+authors = [
+    { name = "takshittt", email = "ts340121@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.167.0",
+    "uvicorn[standard]>=0.56.0",
+    "httpx>=0.29.0",
+    "redis>=8.2.0",
+    "pydantic-settings>=2.16.4",
+    "python-dotenv>=1.2.4",
+    "pyyaml>=6.0.4",
+    "opentelemetry-api>=1.46.1",
+]
+
+[project.scripts]
+llm-gateway = "llm_gateway:main"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
