@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # teams.py -> app -> src -> project root
 TEAMS_FILE = Path(__file__).resolve().parents[2] / "teams.yaml"
@@ -13,6 +13,7 @@ class Team(BaseModel):
     id: str
     name: str
     key_hashes: list[str]
+    requests_per_minute: int = Field(default=3, gt=0)
 
 
 class TeamsConfig(BaseModel):
@@ -28,7 +29,13 @@ def load_teams(path: Path) -> dict[str, Team]:
     config = TeamsConfig.model_validate(data)
 
     teams_by_hash: dict[str, Team] = {}
+    seen_ids: set[str] = set()
+
     for team in config.teams:
+        if team.id in seen_ids:
+            raise ValueError(f"Duplicate team id '{team.id}'")
+        seen_ids.add(team.id)
+
         for key_hash in team.key_hashes:
             if key_hash in teams_by_hash:
                 raise ValueError(f"Duplicate key hash in team '{team.id}'")

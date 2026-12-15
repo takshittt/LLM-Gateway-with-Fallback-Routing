@@ -3,9 +3,11 @@ import json
 import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
+from redis.asyncio import Redis
 
 from app.config import Settings, get_settings
-from app.deps import get_http_client, get_current_team
+from app.deps import get_current_team, get_http_client, get_redis
+from app.rate_limit import check_request_limit
 from app.teams import Team
 
 router = APIRouter()
@@ -25,6 +27,7 @@ async def chat_completions(
     client: httpx.AsyncClient = Depends(get_http_client),
     settings: Settings = Depends(get_settings),
     team: Team = Depends(get_current_team),
+    redis: Redis = Depends(get_redis),
 ):
     # 1. Read the body as a plain dict (no strict schema: just forward it)
     try:
@@ -39,7 +42,14 @@ async def chat_completions(
     if body.get("stream"):
         return error(400, "Streaming is not supported yet.", "invalid_request_error")
 
-    # 3. Forward to OpenAI with the GATEWAY's key (user's headers are never read)
+    # 3. Check the team's rate limit
+    allowed, retry_after = await check_request_limit(redis, team.id, team.requests_per_minute)
+    if not allowed:
+        response = error(429, "Rate limit reached. Try again later.", "rate_limit_error")
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+
+    # 4. Forward to OpenAI with the GATEWAY's key (user's headers are never read)
     try:
         upstream = await client.post(
             f"{settings.openai_base_url}/chat/completions",
@@ -51,7 +61,7 @@ async def chat_completions(
     except httpx.RequestError:
         return error(502, "Could not reach upstream provider.", "upstream_unavailable")
 
-    # 4. Pass OpenAI's answer back unchanged (same status, same bytes)
+    # 5. Pass OpenAI's answer back unchanged (same status, same bytes)
     return Response(
         content=upstream.content,
         status_code=upstream.status_code,

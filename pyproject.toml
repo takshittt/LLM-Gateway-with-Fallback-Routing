@@ -27,6 +27,7 @@ module-name = "app"  # our code is in src/app
 
 [dependency-groups]
 dev = [
+    "fakeredis[lua]>=2.41.0",
     "pytest>=8",
 ]
 

@@ -66,3 +66,18 @@ def test_valid_key_works(openai_calls):
     assert resp.status_code == 200
     assert len(openai_calls) == 1
     assert openai_calls[0].headers["authorization"] == f"Bearer {OPENAI_KEY}"
+
+
+# 5. Over the limit -> 429, and OpenAI is not called for the blocked request
+def test_over_limit_returns_429(openai_calls):
+    headers = {"Authorization": f"Bearer {TEAM_KEY}"}
+
+    for _ in range(3):
+        resp = client.post(URL, json=BODY, headers=headers)
+        assert resp.status_code == 200
+
+    resp = client.post(URL, json=BODY, headers=headers)
+
+    assert resp.status_code == 429
+    assert resp.headers["retry-after"] == "20"
+    assert len(openai_calls) == 3
