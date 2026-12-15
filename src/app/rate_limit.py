@@ -1,6 +1,10 @@
 import math
+import logging
 
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError, TimeoutError
+
+logger = logging.getLogger(__name__)
 
 # Redis runs this whole script as ONE step, so no other request can jump in halfway
 RATE_LIMIT_SCRIPT = """
@@ -42,5 +46,9 @@ return {allowed, tostring(retry_after)}
 async def check_request_limit(redis: Redis, team_id: str, limit: int) -> tuple[bool, int]:
     """Returns (allowed, seconds to wait before trying again)."""
     key = f"ratelimit:{team_id}:rpm"
-    allowed, retry_after = await redis.eval(RATE_LIMIT_SCRIPT, 1, key, limit)
+    try:
+        allowed, retry_after = await redis.eval(RATE_LIMIT_SCRIPT, 1, key, limit)
+    except (ConnectionError, TimeoutError):
+        logger.warning("Redis is down, skipping rate limit for team %s", team_id)
+        return True, 0
     return allowed == 1, math.ceil(float(retry_after))

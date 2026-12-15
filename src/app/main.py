@@ -16,7 +16,12 @@ async def lifespan(app: FastAPI):
     app.state.http_client = httpx.AsyncClient(
         timeout=httpx.Timeout(60.0, connect=5.0),  # 5s to connect, 60s for everything else
     )
-    app.state.redis = Redis.from_url(get_settings().redis_url, decode_responses=True)
+    app.state.redis = Redis.from_url(
+        get_settings().redis_url,
+        decode_responses=True,
+        socket_connect_timeout=1,  # wait at most 1s to connect
+        socket_timeout=1,          # wait at most 1s for an answer
+    )
 
     yield  # the app runs and serves requests while we're "paused" here
 
