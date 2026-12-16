@@ -1,9 +1,11 @@
+import asyncio
 import json
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.budget import get_spend
 from app.config import Settings, get_settings
 from app.deps import get_current_team, get_http_client
 from app.main import app
@@ -170,4 +172,49 @@ def test_token_limit_blocks_next_request(make_client):
     assert first.status_code == 200
     assert second.status_code == 429
     assert second.json()["error"]["message"].startswith("Token limit")
+    assert len(calls) == 1
+
+
+# 9. Unknown model -> 400, and OpenAI is not called
+def test_unknown_model_is_blocked(make_client):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json=FAKE_COMPLETION)
+
+    client = make_client(handler)
+    resp = client.post("/v1/chat/completions", json={**REQUEST_BODY, "model": "made-up-model"})
+
+    assert resp.status_code == 400
+    assert calls == []
+
+
+# 10. The cost is saved after the reply
+def test_cost_is_saved(make_client, fake_redis):
+    def handler(request):
+        return httpx.Response(200, json=FAKE_COMPLETION)
+
+    client = make_client(handler)
+    client.post("/v1/chat/completions", json=REQUEST_BODY)
+
+    # 5 * 0.15 + 1 * 0.60 = 1.35, rounded up to 2
+    assert asyncio.run(get_spend(fake_redis, "test")) == 2
+
+
+# 11. Budget used up -> the next request gets 402, and OpenAI is not called
+def test_budget_blocks_next_request(make_client):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        usage = {"prompt_tokens": 0, "completion_tokens": 20_000_000, "total_tokens": 6}  # costs $12
+        return httpx.Response(200, json={**FAKE_COMPLETION, "usage": usage})
+
+    client = make_client(handler)
+    first = client.post("/v1/chat/completions", json=REQUEST_BODY)
+    second = client.post("/v1/chat/completions", json=REQUEST_BODY)
+
+    assert first.status_code == 200
+    assert second.status_code == 402
     assert len(calls) == 1
