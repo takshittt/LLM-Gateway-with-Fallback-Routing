@@ -154,3 +154,20 @@ def test_invalid_json_returns_400(make_client):
     )
 
     assert resp.status_code == 400
+
+# 8. Tokens used up -> the next request gets 429, and OpenAI is not called
+def test_token_limit_blocks_next_request(make_client):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={**FAKE_COMPLETION, "usage": {"total_tokens": 20_000}})
+
+    client = make_client(handler)
+    first = client.post("/v1/chat/completions", json=REQUEST_BODY)
+    second = client.post("/v1/chat/completions", json=REQUEST_BODY)
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert second.json()["error"]["message"].startswith("Token limit")
+    assert len(calls) == 1

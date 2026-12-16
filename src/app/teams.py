@@ -14,6 +14,7 @@ class Team(BaseModel):
     name: str
     key_hashes: list[str]
     requests_per_minute: int = Field(default=3, gt=0)
+    tokens_per_minute: int = Field(default=10_000, gt=0)
 
 
 class TeamsConfig(BaseModel):

@@ -2,6 +2,7 @@ teams:
   - id: search
     name: Search Team
     requests_per_minute: 3
+    tokens_per_minute: 50
     key_hashes:
       - "ff0098170e720847cc1daa29ab40de26f13156aa985b93f231ee2b859bed9bf1"
       - "f0c0134bdc8fb40c2657235a36dbd87188db7ecb43711bf51b028932af801d4d"

@@ -7,7 +7,7 @@ from redis.asyncio import Redis
 
 from app.config import Settings, get_settings
 from app.deps import get_current_team, get_http_client, get_redis
-from app.rate_limit import check_request_limit
+from app.rate_limit import check_request_limit, check_token_limit, use_tokens
 from app.teams import Team
 
 router = APIRouter()
@@ -19,6 +19,12 @@ def error(status: int, message: str, type_: str) -> JSONResponse:
         status_code=status,
         content={"error": {"message": message, "type": type_}},
     )
+
+
+def rate_limited(message: str, retry_after: int) -> JSONResponse:
+    response = error(429, message, "rate_limit_error")
+    response.headers["Retry-After"] = str(retry_after)
+    return response
 
 
 @router.post("/v1/chat/completions")
@@ -42,14 +48,17 @@ async def chat_completions(
     if body.get("stream"):
         return error(400, "Streaming is not supported yet.", "invalid_request_error")
 
-    # 3. Check the team's rate limit
+    # 3. Any tokens left? (this only looks, it takes nothing)
+    allowed, retry_after = await check_token_limit(redis, team.id, team.tokens_per_minute)
+    if not allowed:
+        return rate_limited("Token limit reached. Try again later.", retry_after)
+
+    # 4. Any requests left? (this takes 1 request)
     allowed, retry_after = await check_request_limit(redis, team.id, team.requests_per_minute)
     if not allowed:
-        response = error(429, "Rate limit reached. Try again later.", "rate_limit_error")
-        response.headers["Retry-After"] = str(retry_after)
-        return response
+        return rate_limited("Rate limit reached. Try again later.", retry_after)
 
-    # 4. Forward to OpenAI with the GATEWAY's key (user's headers are never read)
+    # 5. Forward to OpenAI with the GATEWAY's key (user's headers are never read)
     try:
         upstream = await client.post(
             f"{settings.openai_base_url}/chat/completions",
@@ -61,7 +70,12 @@ async def chat_completions(
     except httpx.RequestError:
         return error(502, "Could not reach upstream provider.", "upstream_unavailable")
 
-    # 5. Pass OpenAI's answer back unchanged (same status, same bytes)
+    # 6. Take out the tokens that were really used
+    if upstream.status_code == 200:
+        usage = upstream.json().get("usage") or {}
+        await use_tokens(redis, team.id, team.tokens_per_minute, usage.get("total_tokens", 0))
+
+    # 7. Pass OpenAI's answer back unchanged (same status, same bytes)
     return Response(
         content=upstream.content,
         status_code=upstream.status_code,
