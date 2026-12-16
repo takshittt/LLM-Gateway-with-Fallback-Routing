@@ -218,3 +218,14 @@ def test_budget_blocks_next_request(make_client):
     assert first.status_code == 200
     assert second.status_code == 402
     assert len(calls) == 1
+
+
+# 12. The call fails -> all the held money goes back
+def test_failed_call_costs_nothing(make_client, fake_redis):
+    def handler(request):
+        raise httpx.ConnectError("connection refused", request=request)
+
+    client = make_client(handler)
+    client.post("/v1/chat/completions", json=REQUEST_BODY)
+
+    assert asyncio.run(get_spend(fake_redis, "test")) == 0
